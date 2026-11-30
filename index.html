@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Healthcare</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+:root{--ink:#14312f;--bg:#f6faf9;--card:#fff;--teal:#0f5c5a;--mint:#d9efe9;--amber:#f2a93b;--line:#d5e3df;--mute:#587370}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:var(--bg);color:var(--ink);line-height:1.5}
+header{background:var(--teal);color:#fff;padding:22px 18px 26px}
+header h1{margin:0 0 4px;font-size:1.6rem;font-weight:800}
+header p{margin:0;opacity:.9;max-width:34ch}
+.free{display:inline-block;margin-top:12px;background:var(--amber);color:var(--ink);font-weight:600;border-radius:99px;padding:4px 12px;font-size:.85rem}
+nav{position:sticky;top:0;z-index:5;display:flex;background:var(--card);border-bottom:1px solid var(--line)}
+nav button{flex:1;padding:14px 4px;border:0;background:none;font:inherit;font-weight:600;color:var(--mute);border-bottom:3px solid transparent}
+nav button[aria-selected=true]{color:var(--teal);border-color:var(--teal)}
+main{padding:16px 16px 90px;max-width:640px;margin:auto}
+input[type=search]{width:100%;padding:13px 14px;border:1px solid var(--line);border-radius:10px;font:inherit;margin-bottom:14px}
+.item{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
+.item div{flex:1}.item b{display:block}.item small{color:var(--mute)}
+.price{font-weight:800;color:var(--teal)}
+button.go{background:var(--teal);color:#fff;border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:600}
+button:focus-visible,input:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.note{background:var(--mint);border-radius:10px;padding:12px;font-size:.88rem;margin-bottom:14px}
+.msg{padding:24px;text-align:center;color:var(--mute)}
+dialog{border:0;border-radius:16px 16px 0 0;padding:20px;width:100%;max-width:640px;margin:auto auto 0}
+dialog::backdrop{background:rgba(20,49,47,.5)}
+dialog label{display:block;font-weight:600;margin:12px 0 4px}
+dialog input{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;font:inherit}
+.row{display:flex;gap:10px;margin-top:18px}.row button{flex:1}
+.ghost{background:var(--mint)!important;color:var(--ink)!important}
+#toast{position:fixed;left:16px;right:16px;bottom:18px;background:var(--ink);color:#fff;padding:14px;border-radius:12px;text-align:center;display:none;z-index:9}
+</style>
+</head>
+<body>
+<header>
+  <h1>My Healthcare</h1>
+  <p>Order medicines, see a doctor, book tests.</p>
+  <span class="free">No delivery charges on medicines</span>
+</header>
+<nav role="tablist">
+  <button role="tab" aria-selected="true" data-t="medicines">Medicines</button>
+  <button role="tab" aria-selected="false" data-t="doctors">Doctors</button>
+  <button role="tab" aria-selected="false" data-t="tests">Tests</button>
+</nav>
+<main>
+  <div class="note">Demo site. Do not enter real health or payment details. No payment is taken.</div>
+  <input type="search" id="q" placeholder="Search" aria-label="Search">
+  <div id="list"></div>
+</main>
+
+<dialog id="dlg">
+  <h2 id="dTitle" style="margin:0"></h2>
+  <label for="pn">Your name (use a nickname)</label>
+  <input id="pn" maxlength="40">
+  <div id="slotWrap"><label for="slot">Preferred date and time</label><input id="slot" type="datetime-local"></div>
+  <div class="row"><button class="go ghost" id="cancel">Cancel</button><button class="go" id="confirm">Confirm booking</button></div>
+</dialog>
+<div id="toast" role="status"></div>
+
+<script>
+const SUPABASE_URL = 'https://xrclrbqlsbdebajpznoc.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_i_sPLoK2wcq0qid3tpxRow_i00rVNPR';
+const db = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+
+const cfg = {
+  medicines:{kind:'medicine',btn:'Order',sub:()=> 'Free delivery',slot:false},
+  doctors:{kind:'doctor',btn:'Book visit',sub:r=>r.speciality,slot:true},
+  tests:{kind:'test',btn:'Book test',sub:r=>r.type==='blood'?'Blood test':'Diagnostic test',slot:true}
+};
+let tab='medicines', rows=[], pick=null;
+const $=id=>document.getElementById(id);
+
+function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';setTimeout(()=>e.style.display='none',3500)}
+function msg(t){const d=document.createElement('div');d.className='msg';d.textContent=t;$('list').replaceChildren(d)}
+
+async function load(){
+  $('q').value='';
+  if(!db) return msg('Could not reach the server. Check your internet and reload.');
+  msg('Loading...');
+  const {data,error}=await db.from(tab).select('*').order('name');
+  if(error) return msg('Could not load '+tab+'. Pull down to reload.');
+  rows=data; render();
+}
+
+function render(){
+  const s=$('q').value.trim().toLowerCase(), c=cfg[tab];
+  const f=rows.filter(r=>(r.name+' '+(r.speciality||'')).toLowerCase().includes(s));
+  if(!f.length) return msg(s?'Nothing matches your search.':'Nothing here yet.');
+  const frag=document.createDocumentFragment();
+  f.forEach(r=>{
+    const it=document.createElement('div');it.className='item';
+    const d=document.createElement('div');
+    const b=document.createElement('b');b.textContent=r.name;
+    const sm=document.createElement('small');sm.textContent=c.sub(r);
+    d.append(b,sm);it.append(d);
+    if(r.price!=null){const p=document.createElement('span');p.className='price';p.textContent='₹'+r.price;it.append(p)}
+    const bt=document.createElement('button');bt.className='go';bt.textContent=c.btn;
+    bt.onclick=()=>open(r);it.append(bt);frag.append(it);
+  });
+  $('list').replaceChildren(frag);
+}
+
+function open(r){
+  pick=r;$('dTitle').textContent=r.name;$('pn').value='';$('slot').value='';
+  $('slotWrap').style.display=cfg[tab].slot?'block':'none';
+  $('dlg').showModal();
+}
+
+$('cancel').onclick=()=>$('dlg').close();
+$('confirm').onclick=async()=>{
+  const c=cfg[tab], name=$('pn').value.trim(), slot=$('slot').value;
+  if(!name) return toast('Enter your name to continue.');
+  if(c.slot&&!slot) return toast('Choose a date and time.');
+  const btn=$('confirm');btn.disabled=true;
+  const {error}=await db.from('bookings').insert({kind:c.kind,item_name:pick.name,patient_name:name,slot:slot||null});
+  btn.disabled=false;$('dlg').close();
+  toast(error?'Booking failed. Try again.':'Booked: '+pick.name);
+};
+
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected',x===b));
+  tab=b.dataset.t;load();
+});
+$('q').oninput=render;
+load();
+</script>
+</body>
+</html>
